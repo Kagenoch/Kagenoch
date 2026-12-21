@@ -2,16 +2,16 @@
 """
 KAGENOCH · forge
 ================
-Renders every SVG used by the profile README from forge/identity.json.
+Builds the whole profile — every SVG in assets/ and README.md — from forge/identity.yml.
 
-    python forge/build.py            static assets + ACTA from forge/data/acta.json (or "awaiting sync")
+    python forge/build.py            uses the last GitHub sync in forge/data/github.json (or "awaiting sync")
     python forge/build.py --sample   ACTA with clearly labelled SAMPLE data (local previews only)
-    python forge/build.py --live     fetch contributions + languages from the GitHub GraphQL API
-                                     (needs GITHUB_TOKEN; .github/workflows/forge.yml runs this daily)
+    python forge/build.py --live     fetch contributions, languages and repositories from the GitHub
+                                     GraphQL API (needs GITHUB_TOKEN; .github/workflows/forge.yml runs it daily)
 
 All text is converted to vector paths with the fonts in forge/fonts (SIL Open Font License 1.1),
 so the SVGs look identical in every browser and need no web fonts.
-Requirements: Python 3.9+, fonttools. Optional: uharfbuzz (kerning for the display font).
+Requirements: Python 3.9+, fonttools, PyYAML. Optional: uharfbuzz (kerning for the display font).
 """
 from __future__ import annotations
 
@@ -394,6 +394,9 @@ ICONS = {"neural": _neural, "server": _server, "window": _window, "cube": _cube,
 
 
 def icon(kind: str, x: float, y: float, s: float = 32, c: str = ASH, a: str = BRASS, sw: float = 1.4) -> str:
+    if kind not in ICONS:
+        WARN.add(f"unknown icon '{kind}' — using 'doc' (available: {', '.join(sorted(ICONS))})")
+        kind = "doc"
     k = s / 32
     return (f'<g transform="translate({n(x)} {n(y)}) scale({n(k, 4)})" fill="none" stroke="{c}" '
             f'stroke-width="{n(sw / k, 3)}" stroke-linecap="round" stroke-linejoin="round">{ICONS[kind](c, a)}</g>')
@@ -573,11 +576,11 @@ def build_hero(idn: dict) -> str:
     # title block
     by = iy + ih - 84
     d.add(hrule(ix, ix + iw, by))
-    cells = [("OPERATOR", idn["short_name"], 238), ("CLASS", idn["class"], 150), ("BASE", idn["base"], 206),
-             ("DISCIPLINES", idn["disciplines"], 210), ("STATUS", idn["status"], None)]
-    x = ix
-    for i, (lab, val, w) in enumerate(cells):
-        w = w or (ix + iw - x)
+    cells = [("OPERATOR", idn["short_name"]), ("CLASS", idn["class"]), ("BASE", idn["base"]),
+             ("DISCIPLINES", idn["disciplines"]), ("STATUS", idn["status"])]
+    cw = iw / len(cells)
+    for i, (lab, val) in enumerate(cells):
+        x = ix + i * cw
         if i:
             d.add(f'<path d="M{n(x + .5)} {n(by)}V{n(iy + ih)}" stroke="{LINE}"/>')
         d.add(d.text(lab, x + 18, by + 28, "m", 9.5, DIM, track=1.8))
@@ -585,8 +588,7 @@ def build_hero(idn: dict) -> str:
         if lab == "STATUS":
             d.add(led(d, vx + 4, by + 52.5))
             vx += 16
-        d.add(d.text(val, vx, by + 57, "mm", 13.5, BONE))
-        x += w
+        d.add(d.text(fit(val, "mm", 13.5, x + cw - 12 - vx), vx, by + 57, "mm", 13.5, BONE))
     if idn.get("seal"):
         d.add(seal(d, 942, 296, 46, -7, idn["seal"]))
     return d.render()
@@ -704,14 +706,14 @@ def build_stack(idn: dict) -> str:
             cx += w + cgap
         if k < len(layers) - 1:
             d.add(hrule(list_x, list_x + list_w, yk + blocks[k] + gap / 2 - .5, LINE2))
-    d.add(d.text("FIG. II  ·  EXPLODED VIEW", sx, centers[-1] + b + t + 26, "m", 9.5, DIM, track=1.8, anchor="middle"))
+    d.add(d.text("EXPLODED VIEW", sx, centers[-1] + b + t + 26, "m", 9.5, DIM, track=1.8, anchor="middle"))
     ly = iy + ih - 22
     d.add(diamond(ix + 24, ly - 3.5, 3, fill=BRASS))
     d.add(d.text("PRIMARY — DAILY DRIVER", ix + 34, ly, "m", 9.5, DIM, track=1.4))
     x2 = ix + 34 + tw("PRIMARY — DAILY DRIVER", "m", 9.5, 1.4) + 26
     d.add(f'<rect x="{n(x2)}" y="{n(ly - 8)}" width="9" height="9" rx="1.5" fill="none" stroke="{LINE3}"/>')
     d.add(d.text("WORKING KNOWLEDGE", x2 + 16, ly, "m", 9.5, DIM, track=1.4))
-    d.add(d.text("SPEC. II  ·  REV " + idn["year_roman"], ix + iw - 18, ly, "m", 9.5, DIM, track=1.4, anchor="end"))
+    d.add(d.text("REV " + idn["year_roman"], ix + iw - 18, ly, "m", 9.5, DIM, track=1.4, anchor="end"))
     return d.render()
 
 
@@ -1006,7 +1008,7 @@ def build_acta(idn: dict, data: dict, mode: str) -> str:
 
     # telemetry
     rx0, rx1 = ix + 488, ix + iw - 22
-    d.add(d.text("FIG. V  ·  OCULUS", rx0, sy + 34, "m", 9.5, DIM, track=1.8))
+    d.add(d.text("OCULUS", rx0, sy + 34, "m", 9.5, DIM, track=1.8))
     d.add(d.text("Contribution rose · rings = weekdays · spokes = months", rx0, sy + 55, "m", 11.5, ASH))
     rows = [("CONTRIBUTIONS · 12 MONTHS", total),
             ("ACTIVE DAYS", "—" if pending else f"{st['active']} / {st['ndays']}"),
@@ -1049,7 +1051,7 @@ def build_acta(idn: dict, data: dict, mode: str) -> str:
         d.add(f'<rect x="{n(x)}" y="{n(gy - 9)}" width="10" height="10" rx="2" fill="{c}"/>')
         x += 14
     d.add(d.text("MORE", x + 6, gy, "m", 9, DIM, track=1.4))
-    d.add(d.text("SPEC. V  ·  REFRESHED DAILY", rx1, gy, "m", 9, DIM, track=1.4, anchor="end"))
+    d.add(d.text("REFRESHED DAILY", rx1, gy, "m", 9, DIM, track=1.4, anchor="end"))
     return d.render()
 
 
@@ -1307,14 +1309,114 @@ def archive_block(idn: dict, rest: list[dict]) -> str:
     return "\n".join(lines + ["", "</details>"])
 
 
-def splice(text: str, key: str, content: str) -> str:
-    """Replace what sits between <!-- forge:KEY:start --> and <!-- forge:KEY:end --> in the README."""
-    a, b = f"<!-- forge:{key}:start -->", f"<!-- forge:{key}:end -->"
-    i, j = text.find(a), text.find(b)
-    if i < 0 or j < i:
-        WARN.add(f"README.md: markers for '{key}' not found — that part was left as is")
-        return text
-    return text[:i + len(a)] + "\n" + (content + "\n" if content else "") + text[j:]
+# ── identity.yml: load + normalize ──────────────────────────────────────────
+CONTACT_DEFAULTS = {"linkedin": ("LINKEDIN", "card"), "email": ("EMAIL", "mail"), "portfolio": ("PORTFOLIO", "globe"),
+                    "cv": ("CV", "doc"), "github": ("GITHUB", "globe"), "website": ("WEBSITE", "globe")}
+
+
+def _s(v) -> str:
+    return "" if v is None else str(v)
+
+
+def _slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-") or "section"
+
+
+def load_identity() -> dict:
+    yml, js = FORGE / "identity.yml", FORGE / "identity.json"
+    if yml.exists():
+        import yaml  # PyYAML
+        try:
+            raw = yaml.safe_load(yml.read_text("utf-8")) or {}
+        except yaml.YAMLError as exc:
+            raise SystemExit("[forge] forge/identity.yml has a formatting error. Check the quotes and the "
+                             f"indentation near the line below:\n{exc}")
+    elif js.exists():
+        raw = json.loads(js.read_text("utf-8"))
+    else:
+        raise SystemExit("[forge] forge/identity.yml not found")
+    return normalize(raw)
+
+
+def normalize(raw: dict) -> dict:
+    """Turn the friendly identity.yml into the structure the drawing code uses."""
+    idn = {k: _s(raw.get(k, "")) for k in ("github_user", "callsign", "motto", "seal", "drawing_no", "year_roman",
+                                            "class", "base", "disciplines", "status")}
+    idn["short_name"] = _s(raw.get("operator", raw.get("short_name", "")))
+    idn["roles"] = [_s(r) for r in raw.get("roles") or [] if _s(r).strip()] or [" "]
+    idn["tagline"] = [_s(t) for t in raw.get("tagline") or []][:2]
+    idn["sections"] = []
+    for s in raw.get("sections") or []:
+        title = _s(s.get("title", s.get("latin", "")))
+        idn["sections"].append({"key": _slug(_s(s.get("key") or title)), "latin": title,
+                                "en": _s(s.get("subtitle", s.get("en", ""))),
+                                "text": _s(s.get("text", "")).strip(), "hidden": bool(s.get("hidden"))})
+    idn["stack"] = []
+    for m in raw.get("stack") or []:
+        items = []
+        for it in m.get("items") or []:
+            if isinstance(it, (list, tuple)):
+                items.append((_s(it[0]), bool(it[1]) if len(it) > 1 else False))
+            elif _s(it).strip():
+                t = _s(it).strip()
+                items.append((t.rstrip("*").strip(), t.endswith("*")))
+        idn["stack"].append({"code": _s(m.get("code")), "latin": _s(m.get("title", m.get("latin", ""))),
+                             "en": _s(m.get("subtitle", m.get("en", ""))), "icon": _s(m.get("icon") or "doc"),
+                             "core": bool(m.get("core")), "items": items})
+    idn["codex"] = [(_s(c.get("title")), _s(c.get("text"))) if isinstance(c, dict) else (_s(c[0]), _s(c[1]))
+                    for c in raw.get("codex") or []]
+    contact = raw.get("contact") or {}
+    pairs = contact.items() if isinstance(contact, dict) else [(c.get("key"), c.get("url", "")) for c in contact]
+    idn["contact"] = []
+    for key, url in pairs:
+        label, ic = CONTACT_DEFAULTS.get(_s(key), (_s(key).upper(), "globe"))
+        idn["contact"].append({"key": _slug(_s(key)), "label": label, "icon": ic, "url": _s(url).strip()})
+    idn["opera"] = raw.get("opera") or {}
+    idn["archive"] = raw.get("archive") or {}
+    return idn
+
+
+# ── README.md (generated) ───────────────────────────────────────────────────
+def _href(c: dict) -> str:
+    u = c["url"]
+    return f"mailto:{u}" if "@" in u and "://" not in u and not u.startswith("mailto:") else u
+
+
+def _img(src: str, alt: str, width: str = "100%") -> list[str]:
+    return ['<p align="center">', f'  <img src="{src}" width="{width}" alt="{_attr(alt)}">', "</p>", ""]
+
+
+def build_readme(idn: dict, visible: list[dict], cards: list[dict], archive: str) -> str:
+    out = ["<!--",
+           "  This README is generated by forge/build.py from forge/identity.yml.",
+           "  Don't edit it here: the next forge run would overwrite your changes.",
+           "  Edit forge/identity.yml instead; the forge workflow rebuilds everything in about a minute.",
+           "-->", ""]
+    out += _img("assets/hero.svg", f"{idn['callsign']} — {idn['class']} · {idn['motto'].capitalize()}")
+    for sec in visible:
+        k = sec["key"]
+        out += _img(f"assets/section-{k}.svg", f"{sec['latin']} — {sec['en']}")
+        if sec["text"]:
+            out += [sec["text"], ""]
+        if k == "armamentarium":
+            out += _img("assets/stack.svg", "Tech stack — exploded view by layer")
+        elif k == "opera":
+            if cards:
+                out += [opera_block(cards), ""]
+            if archive:
+                out += [archive, ""]
+        elif k == "codex":
+            out += _img("assets/codex.svg", "Codex — " + " · ".join(t.title() for t, _ in idn["codex"]))
+        elif k == "acta":
+            out += _img("assets/acta.svg", "Contribution rose — the last 12 months of GitHub activity, refreshed daily")
+        elif k == "nuntius":
+            links = [c for c in idn["contact"] if c["url"]]
+            if links:
+                out += ['<p align="center">'] + [
+                    f'  <a href="{_attr(_href(c))}"><img src="assets/btn-{c["key"]}.svg" height="44" '
+                    f'alt="{_attr(c["label"].title())}"></a>' for c in links] + ["</p>", ""]
+    out += _img("assets/footer.svg", f"{idn['motto'].capitalize()} — end of transmission")
+    return "\n".join(out).rstrip() + "\n"
 
 
 # ── main ────────────────────────────────────────────────────────────────────
@@ -1327,24 +1429,20 @@ def write(path: Path, content: str) -> bool:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Render the KAGENOCH profile README assets.")
+    ap = argparse.ArgumentParser(description="Build the KAGENOCH profile: assets/*.svg and README.md.")
     g = ap.add_mutually_exclusive_group()
-    g.add_argument("--live", action="store_true", help="fetch ACTA data from GitHub (needs GITHUB_TOKEN)")
+    g.add_argument("--live", action="store_true", help="fetch GitHub data first (needs GITHUB_TOKEN)")
     g.add_argument("--sample", action="store_true", help="render ACTA with labelled sample data")
-    ap.add_argument("--user", help="GitHub login (default: identity.json → github_user)")
+    ap.add_argument("--user", help="GitHub login (default: identity.yml → github_user)")
     args = ap.parse_args()
 
-    idn = json.loads((FORGE / "identity.json").read_text("utf-8"))
+    idn = load_identity()
     user = args.user or os.environ.get("FORGE_USER") or idn["github_user"]
-    out: dict[Path, str] = {ASSETS / "hero.svg": build_hero(idn)}
-    for i, sec in enumerate(idn["sections"], 1):
-        out[ASSETS / f"section-{i}.svg"] = build_section(idn, i, sec, len(idn["sections"]))
-    out[ASSETS / "stack.svg"] = build_stack(idn)
-    out[ASSETS / "codex.svg"] = build_codex(idn)
-    out[ASSETS / "footer.svg"] = build_footer(idn)
+    out: dict[Path, str] = {ASSETS / "hero.svg": build_hero(idn), ASSETS / "stack.svg": build_stack(idn),
+                            ASSETS / "codex.svg": build_codex(idn), ASSETS / "footer.svg": build_footer(idn),
+                            EXTRAS / "avatar.svg": build_avatar(idn)}
     for c in idn["contact"]:
         out[ASSETS / f"btn-{c['key']}.svg"] = build_button(c)
-    out[EXTRAS / "avatar.svg"] = build_avatar(idn)
 
     if args.live:
         token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
@@ -1360,25 +1458,33 @@ def main() -> None:
         data, mode = pending_data(), "pending"
     out[ASSETS / "acta.svg"] = build_acta(idn, data, mode)
 
-    # OPERA (fixed + live repos) and the Archive; only the marked parts of README.md are rewritten
+    # OPERA + Archive come only from public repositories; OPERA hides itself while there are none
     cards, rest = plan_opera(idn, data, user)
+    archive = archive_block(idn, rest)
+    visible = [s for s in idn["sections"]
+               if not s["hidden"] and not (s["key"] == "opera" and not cards and not archive)]
+    for i, sec in enumerate(visible, 1):
+        out[ASSETS / f"section-{sec['key']}.svg"] = build_section(idn, i, sec, len(visible))
     for i, c in enumerate(cards, 1):
         out[ASSETS / f"project-{i}.svg"] = build_card(i, len(cards), c)
-    removed = []
-    for p in ASSETS.glob("project-*.svg"):
-        m = re.fullmatch(r"project-(\d+)\.svg", p.name)
-        if m and int(m.group(1)) > len(cards):
-            p.unlink()
-            removed.append(p.relative_to(ROOT).as_posix())
-    if README.exists():
-        text = README.read_text("utf-8")
-        text = splice(text, "opera", opera_block(cards))
-        out[README] = splice(text, "archive", archive_block(idn, rest))
+    out[README] = build_readme(idn, visible, cards, archive)
 
     changed = [p.relative_to(ROOT).as_posix() for p, s in out.items() if write(p, s)]
-    n_live = sum(1 for c in cards if c.get("auto"))
-    print(f"[forge] {len(out)} files · {len(changed)} changed · ACTA: {mode} · "
-          f"OPERA: {len(cards)} sheets ({n_live} from repos) · archive: {len(rest)} repos")
+    # assets/ belongs to the forge: anything it no longer draws is removed
+    keep = {p.resolve() for p in out}
+    removed = []
+    for p in sorted(ASSETS.glob("*.svg")):
+        if p.resolve() not in keep:
+            p.unlink()
+            removed.append(p.relative_to(ROOT).as_posix())
+    if (FORGE / "identity.yml").exists():  # files replaced by identity.yml and the manual
+        for old in (FORGE / "identity.json", FORGE / "GUIA.md"):
+            if old.exists():
+                old.unlink()
+                removed.append(old.relative_to(ROOT).as_posix())
+    shown = " · ".join(s["key"] for s in visible)
+    print(f"[forge] {len(changed)} changed · ACTA: {mode} · OPERA: {len(cards)} sheets · archive: {len(rest)} repos")
+    print(f"[forge] sections: {shown}")
     for c in changed:
         print("   ↳", c)
     for r in removed:
