@@ -1,3 +1,0 @@
-fonttools>=4.50
-uharfbuzz>=0.40
-PyYAML>=6.0
